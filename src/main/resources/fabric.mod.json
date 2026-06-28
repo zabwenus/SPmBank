@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "spwallet",
+  "version": "${version}",
+  "name": "SPwallet",
+  "description": "",
+  "authors": [],
+  "contact": {},
+  "license": "All-Rights-Reserved",
+  "icon": "assets/spwallet/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-datagen": [
+      "org.spwallet.client.zabDataGenerator"
+    ],
+    "client": [
+      "org.spwallet.client.zabClient"
+    ],
+    "main": [
+      "org.spwallet.zab"
+    ]
+  },
+  "mixins": [
+    "spwallet.mixins.json",
+    {
+      "config": "spwallet.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}"
+  }
+}
