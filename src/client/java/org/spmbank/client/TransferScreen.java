@@ -9,6 +9,13 @@ import org.spmbank.config.WalletConfig;
 import org.spmbank.spapi.OnlineWallet;
 
 public class TransferScreen extends Screen {
+    private static final String TOKEN_WARNING = """
+            Прочти внимательно! С помощью токена можно совершать любые операции с этой картой.
+            Если вы поделились токеном с кем-то или выложили его в открытый доступ - срочно сгенерируйте новый, старый при этом удалится.
+            Если в результате публикации токена вы потеряете АРы, то мы ничем помочь не сможем.
+            Никому и никогда не передавайте этот токен. Не вставляйте его в никакие сторонние программы, моды, сайты.
+            Передача вашего личного токена карточки третьим лицам может привести к бану вашего аккаунта, как соучастника нарушения. Автор мода не несёт ответственность за ваши персональные данные!
+            """;
     private final Mode mode;
     private boolean tokenVisible;
     private TextFieldWidget receiverField;
@@ -24,12 +31,17 @@ public class TransferScreen extends Screen {
     private String validatedCredentials = "";
 
     public TransferScreen() {
-        this(Mode.TRANSFER);
+        this(Mode.TRANSFER, false);
     }
 
     private TransferScreen(Mode mode) {
+        this(mode, false);
+    }
+
+    private TransferScreen(Mode mode, boolean tokenVisible) {
         super(Text.literal("SPmBank"));
         this.mode = mode;
+        this.tokenVisible = tokenVisible;
     }
 
     @Override
@@ -38,6 +50,7 @@ public class TransferScreen extends Screen {
             case TRANSFER -> initTransfer();
             case CONFIG -> initConfig();
             case SETTINGS -> initSettings();
+            case TOKEN_WARNING -> initTokenWarning();
         }
     }
 
@@ -141,6 +154,19 @@ public class TransferScreen extends Screen {
                 .build());
     }
 
+    private void initTokenWarning() {
+        int panelWidth = Math.min(360, width - 24);
+        int left = (width - panelWidth) / 2;
+        int top = Math.max(12, (height - 222) / 2);
+
+        addDrawableChild(ButtonWidget.builder(Text.literal("Я прочитал, показать"), button -> client.setScreen(new TransferScreen(Mode.CONFIG, true)))
+                .dimensions(left, top + 174, panelWidth, 20)
+                .build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("\u041d\u0430\u0437\u0430\u0434"), button -> client.setScreen(new TransferScreen(Mode.CONFIG)))
+                .dimensions(left, top + 198, panelWidth, 20)
+                .build());
+    }
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderPlainBackground(context);
@@ -148,6 +174,7 @@ public class TransferScreen extends Screen {
             case TRANSFER -> renderTransfer(context);
             case CONFIG -> renderConfig(context);
             case SETTINGS -> renderSettings(context);
+            case TOKEN_WARNING -> renderTokenWarning(context);
         }
         super.render(context, mouseX, mouseY, delta);
     }
@@ -194,6 +221,16 @@ public class TransferScreen extends Screen {
         drawLabel(context, "\u041f\u043e\u0437\u0438\u0446\u0438\u044f \u0438 \u0440\u0430\u0437\u043c\u0435\u0440 \u0441\u0447\u0435\u0442\u0447\u0438\u043a\u0430", fieldLeft, fieldTop + 28);
         drawLabel(context, "\u0421\u0447\u0435\u0442\u0447\u0438\u043a\u0438", fieldLeft, fieldTop + 70);
         drawStatus(context, fieldLeft, fieldTop + 152);
+    }
+
+    private void renderTokenWarning(DrawContext context) {
+        int panelWidth = Math.min(384, width - 24);
+        int left = (width - panelWidth) / 2;
+        int top = Math.max(8, (height - 246) / 2);
+
+        drawPanel(context, left, top, panelWidth, 246);
+        context.drawCenteredTextWithShadow(textRenderer, Text.literal("\u0411\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u043e\u0441\u0442\u044c \u0442\u043e\u043a\u0435\u043d\u0430"), width / 2, top + 10, 0xFFFF6666);
+        context.drawWrappedTextWithShadow(textRenderer, Text.literal(TOKEN_WARNING), left + 12, top + 28, panelWidth - 24, 0xFFFF5555);
     }
 
     @Override
@@ -328,8 +365,12 @@ public class TransferScreen extends Screen {
     }
 
     private void toggleTokenVisibility() {
-        tokenVisible = !tokenVisible;
-        clearAndInit();
+        if (tokenVisible) {
+            tokenVisible = false;
+            clearAndInit();
+        } else {
+            client.setScreen(new TransferScreen(Mode.TOKEN_WARNING));
+        }
     }
 
     private String maskToken(String token) {
@@ -362,7 +403,8 @@ public class TransferScreen extends Screen {
     private enum Mode {
         TRANSFER,
         CONFIG,
-        SETTINGS
+        SETTINGS,
+        TOKEN_WARNING
     }
 
     private enum CounterType {
