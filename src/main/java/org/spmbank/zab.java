@@ -1,4 +1,4 @@
-package org.spwallet;
+package org.spmbank;
 
 import net.fabricmc.api.ModInitializer;
 

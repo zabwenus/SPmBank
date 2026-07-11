@@ -1,4 +1,4 @@
-package org.spwallet.spapi;
+package org.spmbank.spapi;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -8,7 +8,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
-import org.spwallet.config.WalletConfig;
+import org.spmbank.config.WalletConfig;
 
 import java.io.IOException;
 import java.net.URI;
@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal;
@@ -35,7 +36,7 @@ public final class OnlineWallet {
     }
 
     public static void initCommand() {
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(literal("spwallet")
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(literal("spmbank")
                 .then(literal("balance")
                         .then(literal("get")
                                 .executes(context -> {
@@ -59,16 +60,16 @@ public final class OnlineWallet {
                                                     config.cardId = StringArgumentType.getString(context, "card id");
                                                     config.cardToken = StringArgumentType.getString(context, "card token");
                                                     config.save();
-                                                    sendMessage("SPwallet config saved.");
+                                                    sendMessage("SPmBank config saved.");
                                                     return 1;
                                                 }))))
                         .then(literal("show")
                                 .executes(context -> {
                                     WalletConfig config = WalletConfig.load();
                                     if (config.hasCredentials()) {
-                                        sendMessage("SPwallet config: card id " + config.cardId + ", token is set.");
+                                        sendMessage("SPmBank config: card id " + config.cardId + ", token is set.");
                                     } else {
-                                        sendMessage("SPwallet config has no card id/token. Use /spwallet config set <card id> <card token>.");
+                                        sendMessage("SPmBank config has no card id/token. Use /spmbank config set <card id> <card token>.");
                                     }
                                     return 1;
                                 })))
@@ -94,7 +95,7 @@ public final class OnlineWallet {
     private static void runBalanceFromConfig() {
         WalletConfig config = WalletConfig.load();
         if (!config.hasCredentials()) {
-            sendMessage("No card id/token configured. Use /spwallet config set <card id> <card token>.");
+            sendMessage("No card id/token configured. Use /spmbank config set <card id> <card token>.");
             return;
         }
 
@@ -112,15 +113,15 @@ public final class OnlineWallet {
                 }
                 sendMessage("Баланс карты: " + formatBalance(result.balance()));
             } else {
-                sendMessage("SPwallet API error: " + result.message());
+                sendMessage("SPmBank API error: " + result.message());
             }
         });
     }
 
-    private static void runTransfer(String receiverCardNumber, int amount, String comment) {
+    public static void runTransfer(String receiverCardNumber, int amount, String comment) {
         WalletConfig config = WalletConfig.load();
         if (!config.hasCredentials()) {
-            sendMessage("No card id/token configured. Use /spwallet config set <card id> <card token>.");
+            sendMessage("No card id/token configured. Use /spmbank config set <card id> <card token>.");
             return;
         }
 
@@ -132,8 +133,48 @@ public final class OnlineWallet {
                 config.save();
                 sendMessage("Transfer complete. New card balance: " + result.balance());
             } else {
-                sendMessage("SPwallet transfer failed: " + result.message());
+                sendMessage("SPmBank transfer failed: " + result.message());
             }
+        });
+    }
+
+    public static void validateConfig(String cardId, String cardToken, Consumer<ConfigCheckResult> callback) {
+        if (cardId.isBlank() || cardToken.isBlank()) {
+            runOnClient(() -> callback.accept(new ConfigCheckResult(false, "Конфиг не заполнен.")));
+            return;
+        }
+
+        CompletableFuture.runAsync(() -> {
+            ApiResult result = getBalance(cardId, cardToken);
+            runOnClient(() -> {
+                if (result.success()) {
+                    callback.accept(new ConfigCheckResult(true, "Конфиг действителен. Баланс: " + result.balance()));
+                } else {
+                    callback.accept(new ConfigCheckResult(false, "Конфиг недействителен: " + result.message()));
+                }
+            });
+        });
+    }
+
+    public static void fetchConfiguredBalance(Consumer<BalanceResult> callback) {
+        WalletConfig config = WalletConfig.load();
+        if (!config.hasCredentials()) {
+            runOnClient(() -> callback.accept(new BalanceResult(false, 0, "Конфиг не заполнен.")));
+            return;
+        }
+
+        CompletableFuture.runAsync(() -> {
+            ApiResult result = getBalance(config.cardId, config.cardToken);
+            runOnClient(() -> {
+                if (result.success()) {
+                    WalletConfig updatedConfig = WalletConfig.load();
+                    updatedConfig.cachedBalance = result.balance();
+                    updatedConfig.save();
+                    callback.accept(new BalanceResult(true, result.balance(), ""));
+                } else {
+                    callback.accept(new BalanceResult(false, 0, result.message()));
+                }
+            });
         });
     }
 
@@ -202,12 +243,17 @@ public final class OnlineWallet {
     }
 
     private static void sendMessage(String message) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        client.execute(() -> {
+        runOnClient(() -> {
+            MinecraftClient client = MinecraftClient.getInstance();
             if (client.player != null) {
                 client.player.sendMessage(Text.literal(message), false);
             }
         });
+    }
+
+    private static void runOnClient(Runnable action) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        client.execute(action);
     }
 
     private static String formatBalance(int balance) {
@@ -218,10 +264,11 @@ public final class OnlineWallet {
 
     private static String buildTransferComment(String senderName, String comment) {
         String namePart = senderName == null || senderName.isBlank() ? "Minecraft player" : senderName;
+        String prefix = "Мод: SPmBank от " + namePart;
         if (comment == null || comment.isBlank()) {
-            return namePart;
+            return prefix;
         }
-        return namePart + ": " + comment;
+        return prefix + ": " + comment;
     }
 
     private static String getPlayerName() {
@@ -240,5 +287,11 @@ public final class OnlineWallet {
         static ApiResult fail(String message) {
             return new ApiResult(false, 0, message);
         }
+    }
+
+    public record ConfigCheckResult(boolean valid, String message) {
+    }
+
+    public record BalanceResult(boolean success, int balance, String message) {
     }
 }
