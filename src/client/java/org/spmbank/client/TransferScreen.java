@@ -143,7 +143,7 @@ public class TransferScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        renderBackground(context, mouseX, mouseY, delta);
+        renderPlainBackground(context);
         switch (mode) {
             case TRANSFER -> renderTransfer(context);
             case CONFIG -> renderConfig(context);
@@ -216,6 +216,10 @@ public class TransferScreen extends Screen {
         if (!label.isBlank()) {
             context.drawTextWithShadow(textRenderer, label, x, y, 0xFFB8C7CC);
         }
+    }
+
+    private void renderPlainBackground(DrawContext context) {
+        context.fill(0, 0, width, height, 0x88000000);
     }
 
     private void drawStatus(DrawContext context, int x, int y) {
