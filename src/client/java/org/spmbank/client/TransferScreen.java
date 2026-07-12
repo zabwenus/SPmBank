@@ -64,7 +64,7 @@ public class TransferScreen extends Screen {
         amountField = textField(left, top + 80, panelWidth, "\u0441\u0443\u043c\u043c\u0430");
         amountField.setTextPredicate(value -> value.isBlank() || value.matches("\\d{0,9}"));
         commentField = textField(left, top + 114, panelWidth, "\u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0439");
-        commentField.setMaxLength(120);
+        commentField.setMaxLength(OnlineWallet.maxTransferCommentInputLength());
 
         addDrawableChild(receiverField);
         addDrawableChild(amountField);

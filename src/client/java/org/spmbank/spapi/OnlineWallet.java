@@ -31,6 +31,7 @@ public final class OnlineWallet {
             .build();
     private static final URI CARD_URI = URI.create("https://spworlds.ru/api/public/card");
     private static final URI TRANSACTIONS_URI = URI.create("https://spworlds.ru/api/public/transactions");
+    public static final int MAX_TRANSFER_COMMENT_LENGTH = 32;
 
     private OnlineWallet() {
     }
@@ -126,9 +127,14 @@ public final class OnlineWallet {
             return;
         }
 
-        String senderName = getPlayerName();
+        String transferComment = buildTransferComment(comment);
+        if (transferComment.length() > MAX_TRANSFER_COMMENT_LENGTH) {
+            sendMessage("SPmBank transfer failed: comment must be 32 characters or less.");
+            return;
+        }
+
         CompletableFuture.runAsync(() -> {
-            ApiResult result = transfer(config.cardId, config.getCardToken(), receiverCardNumber, amount, comment, senderName);
+            ApiResult result = transfer(config.cardId, config.getCardToken(), receiverCardNumber, amount, transferComment);
             if (result.success()) {
                 config.cachedBalance = result.balance();
                 config.save();
@@ -137,6 +143,10 @@ public final class OnlineWallet {
                 sendMessage("SPmBank transfer failed: " + result.message());
             }
         });
+    }
+
+    public static int maxTransferCommentInputLength() {
+        return Math.max(0, MAX_TRANSFER_COMMENT_LENGTH - transferCommentPrefix().length());
     }
 
     public static void validateConfig(String cardId, String cardToken, Consumer<ConfigCheckResult> callback) {
@@ -186,11 +196,11 @@ public final class OnlineWallet {
         return sendCardRequest(request);
     }
 
-    private static ApiResult transfer(String cardId, String cardToken, String receiver, int amount, String comment, String senderName) {
+    private static ApiResult transfer(String cardId, String cardToken, String receiver, int amount, String comment) {
         JsonObject body = new JsonObject();
         body.addProperty("receiver", receiver);
         body.addProperty("amount", amount);
-        body.addProperty("comment", buildTransferComment(senderName, comment));
+        body.addProperty("comment", comment);
 
         HttpRequest request = requestBuilder(TRANSACTIONS_URI, cardId, cardToken)
                 .header("Content-Type", "application/json")
@@ -263,19 +273,18 @@ public final class OnlineWallet {
         return balance + " (" + stacks + " stacks, " + remainder + " items)";
     }
 
-    private static String buildTransferComment(String senderName, String comment) {
-        String namePart = senderName == null || senderName.isBlank() ? "Minecraft player" : senderName;
-        String prefix = "Мод: SPmBank от " + namePart;
-        if (comment == null || comment.isBlank()) {
-            return prefix;
-        }
-        return prefix + ": " + comment;
+    private static String buildTransferComment(String comment) {
+        return transferCommentPrefix() + (comment == null ? "" : comment.trim());
+    }
+
+    private static String transferCommentPrefix() {
+        return getPlayerName() + ": ";
     }
 
     private static String getPlayerName() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) {
-            return "";
+            return "Minecraft player";
         }
         return client.getSession().getUsername();
     }
