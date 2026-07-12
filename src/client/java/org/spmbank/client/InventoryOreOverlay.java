@@ -8,6 +8,9 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.BundleContentsComponent;
+import net.minecraft.component.type.ContainerComponent;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -22,6 +25,7 @@ public final class InventoryOreOverlay {
     private static final int PANEL_HEIGHT = 24;
     private static final int GAP = 6;
     private static final int TEXT_COLOR = 0xFFEAFBFF;
+    private static final int MAX_NESTED_STORAGE_DEPTH = 8;
     private static Bounds lastBounds = Bounds.empty();
     private static DragState dragState;
 
@@ -165,7 +169,38 @@ public final class InventoryOreOverlay {
     }
 
     private static int countOre(ItemStack stack) {
-        return stack.isOf(Items.DIAMOND_ORE) || stack.isOf(Items.DEEPSLATE_DIAMOND_ORE) ? stack.getCount() : 0;
+        return countOre(stack, 0);
+    }
+
+    private static int countOre(ItemStack stack, int depth) {
+        if (stack.isEmpty()) {
+            return 0;
+        }
+
+        int count = isDiamondOre(stack) ? stack.getCount() : 0;
+        if (depth >= MAX_NESTED_STORAGE_DEPTH) {
+            return count;
+        }
+
+        ContainerComponent container = stack.get(DataComponentTypes.CONTAINER);
+        if (container != null) {
+            for (ItemStack nestedStack : container.iterateNonEmpty()) {
+                count += countOre(nestedStack, depth + 1);
+            }
+        }
+
+        BundleContentsComponent bundleContents = stack.get(DataComponentTypes.BUNDLE_CONTENTS);
+        if (bundleContents != null) {
+            for (ItemStack nestedStack : bundleContents.iterate()) {
+                count += countOre(nestedStack, depth + 1);
+            }
+        }
+
+        return count;
+    }
+
+    private static boolean isDiamondOre(ItemStack stack) {
+        return stack.isOf(Items.DIAMOND_ORE) || stack.isOf(Items.DEEPSLATE_DIAMOND_ORE);
     }
 
     private static String slotKey(Slot slot) {
