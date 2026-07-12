@@ -57,8 +57,9 @@ public final class OnlineWallet {
                                         .then(argument("card token", StringArgumentType.greedyString())
                                                 .executes(context -> {
                                                     WalletConfig config = WalletConfig.load();
-                                                    config.cardId = StringArgumentType.getString(context, "card id");
-                                                    config.cardToken = StringArgumentType.getString(context, "card token");
+                                                    config.setCredentials(
+                                                            StringArgumentType.getString(context, "card id"),
+                                                            StringArgumentType.getString(context, "card token"));
                                                     config.save();
                                                     sendMessage("SPmBank config saved.");
                                                     return 1;
@@ -99,7 +100,7 @@ public final class OnlineWallet {
             return;
         }
 
-        runBalance(config.cardId, config.cardToken, true);
+        runBalance(config.cardId, config.getCardToken(), true);
     }
 
     private static void runBalance(String cardId, String cardToken, boolean saveCache) {
@@ -127,7 +128,7 @@ public final class OnlineWallet {
 
         String senderName = getPlayerName();
         CompletableFuture.runAsync(() -> {
-            ApiResult result = transfer(config.cardId, config.cardToken, receiverCardNumber, amount, comment, senderName);
+            ApiResult result = transfer(config.cardId, config.getCardToken(), receiverCardNumber, amount, comment, senderName);
             if (result.success()) {
                 config.cachedBalance = result.balance();
                 config.save();
@@ -164,7 +165,7 @@ public final class OnlineWallet {
         }
 
         CompletableFuture.runAsync(() -> {
-            ApiResult result = getBalance(config.cardId, config.cardToken);
+            ApiResult result = getBalance(config.cardId, config.getCardToken());
             runOnClient(() -> {
                 if (result.success()) {
                     WalletConfig updatedConfig = WalletConfig.load();

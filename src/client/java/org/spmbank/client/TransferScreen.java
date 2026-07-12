@@ -97,7 +97,7 @@ public class TransferScreen extends Screen {
         cardIdField.setText(config.cardId);
         cardIdField.setMaxLength(80);
         cardTokenField = textField(left, top + 74, panelWidth, "\u0442\u043e\u043a\u0435\u043d \u043a\u0430\u0440\u0442\u044b");
-        cardTokenField.setText(tokenVisible ? config.cardToken : maskToken(config.cardToken));
+        cardTokenField.setText(tokenVisible ? config.getCardToken() : maskToken(config.getCardToken()));
         cardTokenField.setEditable(tokenVisible);
         cardTokenField.setMaxLength(180);
 
@@ -344,23 +344,25 @@ public class TransferScreen extends Screen {
             return;
         }
 
-        String credentialsKey = config.cardId + ":" + config.cardToken;
+        String credentialsKey = config.cardId + ":" + config.getCardToken();
         if (credentialsKey.equals(validatedCredentials)) return;
         validatedCredentials = credentialsKey;
         status = "\u041a\u043e\u043d\u0444\u0438\u0433 \u0435\u0441\u0442\u044c. \u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430...";
-        OnlineWallet.validateConfig(config.cardId, config.cardToken, result -> status = result.message());
+        OnlineWallet.validateConfig(config.cardId, config.getCardToken(), result -> status = result.message());
     }
 
     private void saveCardConfig() {
         WalletConfig config = WalletConfig.load();
         config.cardId = cardIdField.getText().trim();
-        config.cardToken = tokenVisible ? cardTokenField.getText().trim() : config.cardToken;
+        if (tokenVisible) {
+            config.setCardToken(cardTokenField.getText().trim());
+        }
         config.save();
         status = config.hasCredentials()
                 ? "\u041a\u043e\u043d\u0444\u0438\u0433 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d. \u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430..."
                 : "\u041a\u043e\u043d\u0444\u0438\u0433 \u043d\u0435 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d.";
         if (config.hasCredentials()) {
-            OnlineWallet.validateConfig(config.cardId, config.cardToken, result -> status = result.message());
+            OnlineWallet.validateConfig(config.cardId, config.getCardToken(), result -> status = result.message());
         }
     }
 
