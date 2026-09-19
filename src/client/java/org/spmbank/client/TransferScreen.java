@@ -9,6 +9,8 @@ import org.spmbank.config.WalletConfig;
 import org.spmbank.spapi.OnlineWallet;
 
 public class TransferScreen extends Screen {
+    private static final int STATUS_INFO_COLOR = 0xFFE6D37A;
+    private static final int STATUS_ERROR_COLOR = 0xFFFF5555;
     private static final String TOKEN_WARNING = """
             Прочти внимательно! С помощью токена можно совершать любые операции с этой картой.
             Если вы поделились токеном с кем-то или выложили его в открытый доступ - срочно сгенерируйте новый, старый при этом удалится.
@@ -27,6 +29,7 @@ public class TransferScreen extends Screen {
     private TextFieldWidget cardIdField;
     private TextFieldWidget cardTokenField;
     private String status = "";
+    private int statusColor = STATUS_INFO_COLOR;
     private String balanceStatus = "";
     private String validatedCredentials = "";
 
@@ -262,7 +265,7 @@ public class TransferScreen extends Screen {
     private void drawStatus(DrawContext context, int x, int y) {
         if (!status.isBlank()) {
             String text = textRenderer.trimToWidth(status, 260);
-            context.drawTextWithShadow(textRenderer, text, x, y, 0xFFE6D37A);
+            context.drawTextWithShadow(textRenderer, text, x, y, statusColor);
         }
     }
 
@@ -270,7 +273,7 @@ public class TransferScreen extends Screen {
         String receiver = receiverField.getText().trim();
         String amountText = amountField.getText().trim();
         if (receiver.isBlank() || amountText.isBlank()) {
-            status = "\u0417\u0430\u043f\u043e\u043b\u043d\u0438\u0442\u0435 \u043a\u0430\u0440\u0442\u0443 \u0438 \u0441\u0443\u043c\u043c\u0443.";
+            setErrorStatus("\u0417\u0430\u043f\u043e\u043b\u043d\u0438\u0442\u0435 \u043a\u0430\u0440\u0442\u0443 \u0438 \u0441\u0443\u043c\u043c\u0443.");
             return;
         }
 
@@ -278,18 +281,24 @@ public class TransferScreen extends Screen {
         try {
             amount = Integer.parseInt(amountText);
         } catch (NumberFormatException e) {
-            status = "\u0421\u0443\u043c\u043c\u0430 \u0434\u043e\u043b\u0436\u043d\u0430 \u0431\u044b\u0442\u044c \u0447\u0438\u0441\u043b\u043e\u043c.";
+            setErrorStatus("\u0421\u0443\u043c\u043c\u0430 \u0434\u043e\u043b\u0436\u043d\u0430 \u0431\u044b\u0442\u044c \u0447\u0438\u0441\u043b\u043e\u043c.");
             return;
         }
 
         if (amount <= 0) {
-            status = "\u0421\u0443\u043c\u043c\u0430 \u0434\u043e\u043b\u0436\u043d\u0430 \u0431\u044b\u0442\u044c \u0431\u043e\u043b\u044c\u0448\u0435 0.";
+            setErrorStatus("\u0421\u0443\u043c\u043c\u0430 \u0434\u043e\u043b\u0436\u043d\u0430 \u0431\u044b\u0442\u044c \u0431\u043e\u043b\u044c\u0448\u0435 0.");
             return;
         }
 
-        OnlineWallet.runTransfer(receiver, amount, commentField.getText().trim());
-        status = "\u041f\u0435\u0440\u0435\u0432\u043e\u0434 \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d.";
-        updateBalanceStatus(WalletConfig.load());
+        OnlineWallet.runTransfer(receiver, amount, commentField.getText().trim(), result -> {
+            if (result.success()) {
+                setInfoStatus(result.message());
+                updateBalanceStatus(WalletConfig.load());
+            } else {
+                setErrorStatus(result.message());
+            }
+        });
+        setInfoStatus("\u041f\u0435\u0440\u0435\u0432\u043e\u0434 \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u0435\u0442\u0441\u044f...");
     }
 
     private void saveOverlaySettings() {
@@ -307,7 +316,7 @@ public class TransferScreen extends Screen {
         config.overlayScalePercent = WalletConfig.clampScale(parseOffset(scaleField.getText(), config.overlayScalePercent));
         scaleField.setText(Integer.toString(config.overlayScalePercent));
         config.save();
-        status = "\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 UI \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.";
+        setInfoStatus("\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 UI \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.");
     }
 
     private void toggleCounter(CounterType type) {
@@ -318,7 +327,7 @@ public class TransferScreen extends Screen {
             case CREATIVE -> config.creativeCounterEnabled = !config.creativeCounterEnabled;
         }
         config.save();
-        status = "\u041f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0442\u0435\u043b\u0438 \u0441\u0447\u0435\u0442\u0447\u0438\u043a\u043e\u0432 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.";
+        setInfoStatus("\u041f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0442\u0435\u043b\u0438 \u0441\u0447\u0435\u0442\u0447\u0438\u043a\u043e\u0432 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.");
         clearAndInit();
     }
 
@@ -340,15 +349,15 @@ public class TransferScreen extends Screen {
 
     private void updateInitialConfigStatus(WalletConfig config) {
         if (!config.hasCredentials()) {
-            status = "\u041a\u043e\u043d\u0444\u0438\u0433 \u043d\u0435 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d.";
+            setErrorStatus("\u041a\u043e\u043d\u0444\u0438\u0433 \u043d\u0435 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d.");
             return;
         }
 
         String credentialsKey = config.cardId + ":" + config.getCardToken();
         if (credentialsKey.equals(validatedCredentials)) return;
         validatedCredentials = credentialsKey;
-        status = "\u041a\u043e\u043d\u0444\u0438\u0433 \u0435\u0441\u0442\u044c. \u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430...";
-        OnlineWallet.validateConfig(config.cardId, config.getCardToken(), result -> status = result.message());
+        setInfoStatus("\u041a\u043e\u043d\u0444\u0438\u0433 \u0435\u0441\u0442\u044c. \u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430...");
+        OnlineWallet.validateConfig(config.cardId, config.getCardToken(), result -> setStatus(result.message(), result.valid()));
     }
 
     private void saveCardConfig() {
@@ -358,12 +367,25 @@ public class TransferScreen extends Screen {
             config.setCardToken(cardTokenField.getText().trim());
         }
         config.save();
-        status = config.hasCredentials()
+        setStatus(config.hasCredentials()
                 ? "\u041a\u043e\u043d\u0444\u0438\u0433 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d. \u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430..."
-                : "\u041a\u043e\u043d\u0444\u0438\u0433 \u043d\u0435 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d.";
+                : "\u041a\u043e\u043d\u0444\u0438\u0433 \u043d\u0435 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d.", config.hasCredentials());
         if (config.hasCredentials()) {
-            OnlineWallet.validateConfig(config.cardId, config.getCardToken(), result -> status = result.message());
+            OnlineWallet.validateConfig(config.cardId, config.getCardToken(), result -> setStatus(result.message(), result.valid()));
         }
+    }
+
+    private void setInfoStatus(String message) {
+        setStatus(message, true);
+    }
+
+    private void setErrorStatus(String message) {
+        setStatus(message, false);
+    }
+
+    private void setStatus(String message, boolean success) {
+        status = message;
+        statusColor = success ? STATUS_INFO_COLOR : STATUS_ERROR_COLOR;
     }
 
     private void toggleTokenVisibility() {

@@ -8,6 +8,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import org.spmbank.config.WalletConfig;
 
 import java.io.IOException;
@@ -62,16 +63,16 @@ public final class OnlineWallet {
                                                             StringArgumentType.getString(context, "card id"),
                                                             StringArgumentType.getString(context, "card token"));
                                                     config.save();
-                                                    sendMessage("SPmBank config saved.");
+                                                    sendMessage("Конфиг SPmBank сохранен.");
                                                     return 1;
                                                 }))))
                         .then(literal("show")
                                 .executes(context -> {
                                     WalletConfig config = WalletConfig.load();
                                     if (config.hasCredentials()) {
-                                        sendMessage("SPmBank config: card id " + config.cardId + ", token is set.");
+                                        sendMessage("Конфиг SPmBank: ID карты " + config.cardId + ", токен задан.");
                                     } else {
-                                        sendMessage("SPmBank config has no card id/token. Use /spmbank config set <card id> <card token>.");
+                                        sendErrorMessage("Конфиг SPmBank не заполнен. Используйте /spmbank config set <id карты> <токен карты>.");
                                     }
                                     return 1;
                                 })))
@@ -97,7 +98,7 @@ public final class OnlineWallet {
     private static void runBalanceFromConfig() {
         WalletConfig config = WalletConfig.load();
         if (!config.hasCredentials()) {
-            sendMessage("No card id/token configured. Use /spmbank config set <card id> <card token>.");
+            sendErrorMessage("Конфиг SPmBank не заполнен. Используйте /spmbank config set <id карты> <токен карты>.");
             return;
         }
 
@@ -115,21 +116,25 @@ public final class OnlineWallet {
                 }
                 sendMessage("Баланс карты: " + formatBalance(result.balance()));
             } else {
-                sendMessage("SPmBank API error: " + result.message());
+                sendErrorMessage("Ошибка SPmBank API: " + result.message());
             }
         });
     }
 
     public static void runTransfer(String receiverCardNumber, int amount, String comment) {
+        runTransfer(receiverCardNumber, amount, comment, null);
+    }
+
+    public static void runTransfer(String receiverCardNumber, int amount, String comment, Consumer<TransferResult> callback) {
         WalletConfig config = WalletConfig.load();
         if (!config.hasCredentials()) {
-            sendMessage("No card id/token configured. Use /spmbank config set <card id> <card token>.");
+            failTransfer(callback, "Конфиг SPmBank не заполнен. Откройте конфиг и укажите ID карты и токен.");
             return;
         }
 
         String transferComment = buildTransferComment(comment);
         if (transferComment.length() > MAX_TRANSFER_COMMENT_LENGTH) {
-            sendMessage("SPmBank transfer failed: comment must be 32 characters or less.");
+            failTransfer(callback, "Комментарий слишком длинный. Максимум " + MAX_TRANSFER_COMMENT_LENGTH + " символа вместе с ником.");
             return;
         }
 
@@ -138,9 +143,15 @@ public final class OnlineWallet {
             if (result.success()) {
                 config.cachedBalance = result.balance();
                 config.save();
-                sendMessage("Transfer complete. New card balance: " + result.balance());
+                String message = "Перевод выполнен. Новый баланс: " + formatBalance(result.balance());
+                sendMessage(message);
+                runOnClient(() -> {
+                    if (callback != null) {
+                        callback.accept(new TransferResult(true, message));
+                    }
+                });
             } else {
-                sendMessage("SPmBank transfer failed: " + result.message());
+                failTransfer(callback, "Не удалось выполнить перевод: " + result.message());
             }
         });
     }
@@ -227,30 +238,30 @@ public final class OnlineWallet {
 
             JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
             if (!root.has("balance")) {
-                return ApiResult.fail("response does not contain balance");
+                return ApiResult.fail("Ответ API не содержит баланс.");
             }
 
             return ApiResult.success(root.get("balance").getAsInt());
         } catch (IOException e) {
-            return ApiResult.fail("network error: " + e.getMessage());
+            return ApiResult.fail("Ошибка сети: " + e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return ApiResult.fail("request interrupted");
+            return ApiResult.fail("Запрос прерван.");
         } catch (RuntimeException e) {
-            return ApiResult.fail("bad API response: " + e.getMessage());
+            return ApiResult.fail("Некорректный ответ API: " + e.getMessage());
         }
     }
 
     private static String readError(String body, String fallback) {
         try {
             JsonObject root = JsonParser.parseString(body).getAsJsonObject();
-            if (root.has("message")) return root.get("message").getAsString();
-            if (root.has("error")) return root.get("error").getAsString();
+            if (root.has("message")) return translateApiError(root.get("message").getAsString());
+            if (root.has("error")) return translateApiError(root.get("error").getAsString());
         } catch (RuntimeException ignored) {
         }
 
         if (body == null || body.isBlank()) return fallback;
-        return body.length() > 160 ? body.substring(0, 160) : body;
+        return translateApiError(body.length() > 160 ? body.substring(0, 160) : body);
     }
 
     private static void sendMessage(String message) {
@@ -258,6 +269,24 @@ public final class OnlineWallet {
             MinecraftClient client = MinecraftClient.getInstance();
             if (client.player != null) {
                 client.player.sendMessage(Text.literal(message), false);
+            }
+        });
+    }
+
+    private static void sendErrorMessage(String message) {
+        runOnClient(() -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player != null) {
+                client.player.sendMessage(Text.literal(message).formatted(Formatting.RED), false);
+            }
+        });
+    }
+
+    private static void failTransfer(Consumer<TransferResult> callback, String message) {
+        sendErrorMessage(message);
+        runOnClient(() -> {
+            if (callback != null) {
+                callback.accept(new TransferResult(false, message));
             }
         });
     }
@@ -270,11 +299,39 @@ public final class OnlineWallet {
     private static String formatBalance(int balance) {
         int stacks = balance / 64;
         int remainder = balance % 64;
-        return balance + " (" + stacks + " stacks, " + remainder + " items)";
+        return balance + " (" + stacks + " стаков, " + remainder + " предметов)";
+    }
+
+    private static String translateApiError(String message) {
+        if (message == null || message.isBlank()) {
+            return "Неизвестная ошибка API.";
+        }
+
+        String normalized = message.toLowerCase();
+        if (normalized.contains("bad request data") || normalized.contains("payload") || normalized.contains("peayload")) {
+            return "Некорректные данные перевода. Проверьте номер карты, сумму и комментарий.";
+        }
+        if (normalized.contains("comment") && (normalized.contains("32") || normalized.contains("big") || normalized.contains("long"))) {
+            return "Комментарий слишком длинный. Максимум " + MAX_TRANSFER_COMMENT_LENGTH + " символа вместе с ником.";
+        }
+        if (normalized.contains("unauthorized") || normalized.contains("forbidden") || normalized.contains("token")) {
+            return "Неверный ID карты или токен.";
+        }
+        if (normalized.contains("not found")) {
+            return "Карта не найдена.";
+        }
+        if (normalized.contains("balance") || normalized.contains("funds")) {
+            return "Недостаточно средств на карте.";
+        }
+
+        return message;
     }
 
     private static String buildTransferComment(String comment) {
-        return transferCommentPrefix() + (comment == null ? "" : comment.trim());
+        if (comment == null || comment.isBlank()) {
+            return getPlayerName();
+        }
+        return transferCommentPrefix() + comment.trim();
     }
 
     private static String transferCommentPrefix() {
@@ -303,5 +360,8 @@ public final class OnlineWallet {
     }
 
     public record BalanceResult(boolean success, int balance, String message) {
+    }
+
+    public record TransferResult(boolean success, String message) {
     }
 }
